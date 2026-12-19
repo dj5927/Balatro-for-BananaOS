@@ -1,13 +1,17 @@
 local recipe = require("recipe")
+local banana = require("banana")
+local id = recipe.id .. banana.suffix
+local korean = os.getenv("BALATRO_BANANA_LANG") == "ko"
+local function tr(en, ko) if korean then return ko end return en end
 local app = assert(os.getenv("BALATRO_RGDS_ROOT"), "Missing application directory")
 local testing = os.getenv("BALATRO_IMPORT_TEST") == "1"
 local fs = love.filesystem
-local build = "builds/" .. recipe.id
+local build = "builds/" .. id
 local game = build .. "/game"
-local progress, title, detail = 0, "Preparing Balatro for RGDSplus", ""
+local progress, title, detail = 0, tr("Preparing Balatro", "발라트로 준비 중"), ""
 local failed, visible, worker, mounted, archive_data
 local heading_font, body_font
-local result = {status = "starting", build = recipe.id}
+local result = {status = "starting", build = id}
 
 local function hash(data)
     return love.data.encode("string", "hex", love.data.hash("sha256", data))
@@ -43,14 +47,27 @@ end
 
 local function show()
     if testing or visible then return end
-    local ok, err = love.window.setMode(2048, 768, {
+    local ok, err = love.window.setMode(banana.width*2, banana.height, {
         fullscreen = false, borderless = true, resizable = false, vsync = 1,
     })
     if not ok then error("Cannot open installer display: " .. tostring(err), 0) end
-    love.window.setTitle("Balatro for RGDSplus")
-    love.window.setPosition(0, 0, 1)
-    heading_font = love.graphics.newFont(30)
-    body_font = love.graphics.newFont(22)
+    love.window.setTitle("Balatro for BananaOS")
+    local font
+    if korean then
+        for _, path in ipairs({"/pkg/korean-fallback-font.ttf", "/usr/share/retroarch/assets/pkg/korean-fallback-font.ttf"}) do
+            local f = io.open(path,"rb")
+            if f then
+                local bytes = f:read("*a"); f:close()
+                font = fs.newFileData(bytes,"korean.ttf")
+                break
+            end
+        end
+    end
+    if korean and not font then korean=false; title="Preparing Balatro" end
+    local head = math.floor(banana.height*0.041)
+    local body = math.floor(banana.height*0.030)
+    heading_font = font and love.graphics.newFont(font,head) or love.graphics.newFont(head)
+    body_font = font and love.graphics.newFont(font,body) or love.graphics.newFont(body)
     visible = true
 end
 
@@ -88,14 +105,23 @@ end
 
 local function existing_valid()
     if not fs.getInfo(build .. "/ready.txt", "file") then return false end
-    if read(build .. "/ready.txt") ~= recipe.id .. "\n" then return false end
+    if read(build .. "/ready.txt") ~= id .. "\n" then return false end
     for i, entry in ipairs(recipe.files) do
         local path = game .. "/" .. entry.path
         local info = fs.getInfo(path, "file")
-        if not info or info.size ~= entry.size or hash(read(path)) ~= entry.sha256 then
+        if not info then return false end
+        if banana.targets[entry.path] then
+            local original_path = build .. "/base/" .. entry.path
+            local base = fs.getInfo(original_path, "file")
+            if not base or base.size ~= entry.size then return false end
+            local original = read(original_path)
+            if hash(original) ~= entry.sha256 or read(path) ~= banana.apply(entry.path, original) then
+                return false
+            end
+        elseif info.size ~= entry.size or hash(read(path)) ~= entry.sha256 then
             return false
         end
-        step("Checking installed files", i / #recipe.files)
+        if i % 16 == 0 then step(tr("Checking installed files", "설치된 파일 확인 중"), i / #recipe.files) end
     end
     return true
 end
@@ -105,7 +131,7 @@ local function open_original()
     local file = io.open(path, "rb")
     if not file then
         error("Game file not found.\n\nCopy your purchased Balatro.exe to:\n" ..
-              "Ports/BalatroDual/gamedata/Balatro.exe\n\nThen start Balatro for RGDSplus again.", 0)
+              "roms/ports/BalatroDual/gamedata/Balatro.exe", 0)
     end
     local size = file:seek("end")
     if not size or size < 1024 or size > 128 * 1024 * 1024 then
@@ -140,7 +166,7 @@ local function validate_original()
                   "\n\nUse the original supported Balatro.exe. Saves have not been changed.", 0)
         end
         count = count + 1
-        step("Verifying purchased game: " .. count .. " / " .. total, count / total * 0.35)
+        step(tr("Verifying purchased game: ", "게임 파일 확인 중: ") .. count .. " / " .. total, count / total * 0.35)
     end
 end
 
@@ -174,7 +200,7 @@ local function install()
     end
     if original then original:close() end
     if not cached then show() end
-    step("Reading gamedata/Balatro.exe", 0)
+    step(tr("Reading gamedata/Balatro.exe", "gamedata/Balatro.exe 읽는 중"), 0)
     local source_hash = open_original()
     if cached and fs.getInfo(build .. "/source.sha256", "file") and
        read(build .. "/source.sha256") == source_hash .. "\n" then
@@ -188,28 +214,34 @@ local function install()
         result.status = "cached"
         return
     end
-    title = "Installing Balatro for RGDSplus"
+    title = tr("Installing Balatro", "발라트로 설치 중")
     fs.remove(build .. "/ready.txt")
     for i, entry in ipairs(recipe.files) do
         local data = materialize(entry)
         assert(#data == entry.size and hash(data) == entry.sha256,
                "Patch output mismatch: " .. entry.path)
+        if banana.targets[entry.path] then
+            local base_path = build .. "/base/" .. entry.path
+            write(base_path, data)
+            assert(hash(read(base_path)) == entry.sha256, "Could not verify adapter base: " .. entry.path)
+            data = banana.apply(entry.path, data)
+        end
         local path = game .. "/" .. entry.path
         write(path, data)
-        assert(hash(read(path)) == entry.sha256,
+        assert(read(path) == data,
                "SD card write verification failed: " .. entry.path)
-        step("Installing: " .. i .. " / " .. #recipe.files, 0.35 + i / #recipe.files * 0.65)
+        step(tr("Installing: ", "설치 중: ") .. i .. " / " .. #recipe.files, 0.35 + i / #recipe.files * 0.65)
         collectgarbage("step", 128)
     end
     write(build .. "/source.sha256", source_hash .. "\n")
     -- Only a fully verified build receives a completion marker.
-    write(build .. "/ready.txt", recipe.id .. "\n")
+    write(build .. "/ready.txt", id .. "\n")
     result.status = "installed"
 end
 
 local function report()
     result.game = fs.getSaveDirectory() .. "/" .. game
-    print("[importer] status=" .. result.status .. " build=" .. recipe.id)
+    print("[importer] status=" .. result.status .. " build=" .. id)
     if testing then
         local out = assert(io.open(app .. "/import-test-result.txt", "wb"))
         out:write(result.status, "\n", result.game, "\n", detail)
@@ -218,6 +250,7 @@ local function report()
 end
 
 local function finish(code)
+    result.exit = code
     if mounted then fs.unmount(archive_data); mounted = false end
     archive_data = nil
     report()
@@ -232,7 +265,7 @@ function love.update()
     if failed then return end
     local ok, err = coroutine.resume(worker)
     if not ok then
-        failed, title, detail = true, "Balatro for RGDSplus - setup stopped", tostring(err)
+        failed, title, detail = true, tr("Balatro setup stopped", "발라트로 설치 실패"), tostring(err)
         result.status = "error"
         print("[importer] " .. detail)
         if testing then finish(2) else show() end
@@ -251,18 +284,18 @@ function love.draw()
         local content = panel - 128
         love.graphics.setColor(0.93, 0.94, 0.95)
         love.graphics.setFont(heading_font)
-        love.graphics.printf(title, x, 115, content)
+        love.graphics.printf(title, x, height*0.15, content)
         love.graphics.setFont(body_font)
         love.graphics.setColor(0.78, 0.82, 0.84)
-        love.graphics.printf(detail, x, 210, content)
+        love.graphics.printf(detail, x, height*0.27, content)
         if not failed then
             love.graphics.setColor(0.2, 0.23, 0.25)
-            love.graphics.rectangle("fill", x, height - 150, content, 12)
+            love.graphics.rectangle("fill", x, height*0.78, content, 12)
             love.graphics.setColor(0.2, 0.77, 0.53)
-            love.graphics.rectangle("fill", x, height - 150, content * progress, 12)
+            love.graphics.rectangle("fill", x, height*0.78, content * progress, 12)
         else
             love.graphics.setColor(0.86, 0.69, 0.35)
-            love.graphics.printf("Press a button to return to Ports.", x, height - 125, content)
+            love.graphics.printf(tr("Press a button to return to Ports.", "버튼을 누르면 Ports로 돌아갑니다."), x, height*0.81, content)
         end
     end
 end

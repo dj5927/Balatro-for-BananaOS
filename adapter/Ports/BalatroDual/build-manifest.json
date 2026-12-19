@@ -1,7 +1,7 @@
 {
-  "build": "rgdsplus-r4.5-public-20260922",
-  "project": "Balatro for RGDSplus",
-  "entrypoint": "Ports/Balatro for RGDSplus.sh",
+  "build": "banana1-test1",
+  "project": "Balatro for BananaOS",
+  "entrypoint": "roms/ports/Balatro.sh",
   "baseline_game_sha256": "54c641642dfbe1db8ab263c5fee0f33e9211e525a9ab295767a5a69e42f98559",
   "recipe_id": "d00c1500ed98a4acb072f6ed7ed37a84ca0a19698a2637107d16a2d0df3fcb88",
   "game_version": "1.0.1o-FULL",
@@ -11,6 +11,7 @@
   "save_identity": "balatro-dual",
   "tests_enabled": false,
   "offline_install": true,
-  "acceptance": "R4.5 device installation, visual regression, targeted Lua tests, and clean-exit checks passed; not full stability or complete touch acceptance.",
-  "distribution": "Adapter only; user supplies a purchased supported game"
+  "acceptance": "Source checks only. Exact purchased game install and RG DS / Plus hardware tests pending.",
+  "distribution": "Adapter only; user supplies a purchased supported game",
+  "upstream": "LPF970915/Balatro-for-RGDSplus r4.5 ef1bae34c300e731a937f6744f3ae8ab7716fcc9"
 }

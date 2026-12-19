@@ -17,3 +17,11 @@ __pycache__/
 !**/gamedata/PUT_Balatro.exe_HERE.txt
 .env
 .env.*
+# Local outputs
+__pycache__/
+/*.zip
+/adapter/Ports/BalatroDual/cache/
+/adapter/Ports/BalatroDual/saves/
+/adapter/Ports/BalatroDual/logs/
+/adapter/Ports/BalatroDual/gamedata/*
+!/adapter/Ports/BalatroDual/gamedata/PUT_Balatro.exe_HERE.txt
