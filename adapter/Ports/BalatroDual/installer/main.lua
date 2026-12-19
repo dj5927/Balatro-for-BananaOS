@@ -103,6 +103,42 @@ local function check_payloads()
     end
 end
 
+local extra_files = {
+    {"Galmuri9.ttf", "resources/fonts/Galmuri9-Banana.ttf"},
+    {"banana_font.lua", "banana_font.lua"},
+    {"banana_rumble.lua", "banana_rumble.lua"},
+}
+
+local function extras_valid()
+    for _, entry in ipairs(extra_files) do
+        local dest = game .. "/" .. entry[2]
+        if not fs.getInfo(dest, "file") or read(dest) ~= read("banana_extra/" .. entry[1]) then
+            return false
+        end
+    end
+    return true
+end
+
+-- Test 1 kept verified original bytes for every file it transformed. New
+-- overlays can reuse these bytes even after the user removed Balatro.exe.
+local old_overlays = {
+    ["conf.lua"]=true, ["rgds_background.lua"]=true, ["rgds_dual.lua"]=true,
+    ["rgds_evdev.lua"]=true, ["rgds_input.lua"]=true, ["rgds_settings.lua"]=true,
+    ["portmaster/loc_fix.lua"]=true,
+    ["resources/shaders/CRT.fs"]=true, ["resources/shaders/flash.fs"]=true,
+}
+local function previous_base()
+    local prior = "builds/" .. recipe.id .. banana.previous
+    local marker = prior .. "/ready.txt"
+    if not fs.getInfo(marker,"file") or read(marker) ~= recipe.id .. banana.previous .. "\n" then return end
+    return function(entry)
+        local original_path = prior .. (old_overlays[entry.path] and "/base/" or "/game/") .. entry.path
+        local info = fs.getInfo(original_path,"file")
+        assert(info and info.size == entry.size, "Old cache is incomplete. Copy Balatro.exe again.")
+        return read(original_path)
+    end
+end
+
 local function existing_valid()
     if not fs.getInfo(build .. "/ready.txt", "file") then return false end
     if read(build .. "/ready.txt") ~= id .. "\n" then return false end
@@ -123,7 +159,7 @@ local function existing_valid()
         end
         if i % 16 == 0 then step(tr("Checking installed files", "설치된 파일 확인 중"), i / #recipe.files) end
     end
-    return true
+    return extras_valid()
 end
 
 local function open_original()
@@ -191,49 +227,65 @@ end
 local function install()
     validate_recipe()
     check_payloads()
-    -- Validate the cached result before deciding whether the original is needed.
     local cached = existing_valid()
     local original = io.open(app .. "/gamedata/Balatro.exe", "rb")
     if not original and cached then
         result.status = "cached"
         return
     end
-    if original then original:close() end
-    if not cached then show() end
-    step(tr("Reading gamedata/Balatro.exe", "gamedata/Balatro.exe 읽는 중"), 0)
-    local source_hash = open_original()
-    if cached and fs.getInfo(build .. "/source.sha256", "file") and
-       read(build .. "/source.sha256") == source_hash .. "\n" then
-        result.status = "cached"
-        return
+    local source_hash, create
+    if not original then
+        create = previous_base()
+        if create then
+            show()
+        else
+            show()
+            source_hash = open_original() -- reports the correct install path
+        end
+    else
+        original:close()
+        if not cached then show() end
+        step(tr("Reading gamedata/Balatro.exe", "gamedata/Balatro.exe 읽는 중"), 0)
+        source_hash = open_original()
+        if cached and fs.getInfo(build .. "/source.sha256", "file") and
+           read(build .. "/source.sha256") == source_hash .. "\n" then
+            result.status = "cached"
+            return
+        end
+        show()
+        validate_original()
+        if cached then
+            write(build .. "/source.sha256", source_hash .. "\n")
+            result.status = "cached"
+            return
+        end
+        create = materialize
     end
-    show()
-    validate_original()
-    if cached then
-        write(build .. "/source.sha256", source_hash .. "\n")
-        result.status = "cached"
-        return
-    end
+    assert(create, "No verified source")
     title = tr("Installing Balatro", "발라트로 설치 중")
     fs.remove(build .. "/ready.txt")
     for i, entry in ipairs(recipe.files) do
-        local data = materialize(entry)
+        local data = create(entry)
         assert(#data == entry.size and hash(data) == entry.sha256,
                "Patch output mismatch: " .. entry.path)
+        local path = game .. "/" .. entry.path
         if banana.targets[entry.path] then
             local base_path = build .. "/base/" .. entry.path
             write(base_path, data)
             assert(hash(read(base_path)) == entry.sha256, "Could not verify adapter base: " .. entry.path)
             data = banana.apply(entry.path, data)
         end
-        local path = game .. "/" .. entry.path
         write(path, data)
         assert(read(path) == data,
                "SD card write verification failed: " .. entry.path)
         step(tr("Installing: ", "설치 중: ") .. i .. " / " .. #recipe.files, 0.35 + i / #recipe.files * 0.65)
         collectgarbage("step", 128)
     end
-    write(build .. "/source.sha256", source_hash .. "\n")
+    for _, entry in ipairs(extra_files) do
+        write(game .. "/" .. entry[2], read("banana_extra/" .. entry[1]))
+    end
+    assert(extras_valid(), "Could not verify adapter extras")
+    if source_hash then write(build .. "/source.sha256", source_hash .. "\n") end
     -- Only a fully verified build receives a completion marker.
     write(build .. "/ready.txt", id .. "\n")
     result.status = "installed"

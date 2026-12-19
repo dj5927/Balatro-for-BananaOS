@@ -50,7 +50,7 @@ end
 '''
     for e in files:
         f=e["path"]
-        if f in {"conf.lua","portmaster/loc_fix.lua","rgds_background.lua","rgds_dual.lua","rgds_evdev.lua","rgds_input.lua","rgds_settings.lua","resources/shaders/CRT.fs","resources/shaders/flash.fs"}:
+        if f in {"conf.lua","portmaster/perf.lua","portmaster/loc_fix.lua","rgds_background.lua","rgds_dual.lua","rgds_evdev.lua","rgds_input.lua","rgds_settings.lua","resources/shaders/CRT.fs","resources/shaders/flash.fs"}:
             code += f"local out=fixture({q(f)},{q(str(installer/e['payload']))})\n"
             if f=="conf.lua":
                 code+='love={conf=function(t) end}; assert(load(out))(); local t={window={}}; love.conf(t);'
@@ -70,6 +70,10 @@ assert(events[3][1]=="up" and events[3][2]=={w-1} and events[3][3]=={h-1})
 '''
             elif f.endswith(".lua"):
                 code += "assert(load(out))\n"
+                if f=="portmaster/perf.lua":
+                    code += "assert(not out:find('self.SETTINGS.GRAPHICS.crt = 0',1,true) and not out:find('self:save_settings()',1,true))\n"
+                if f=="rgds_dual.lua":
+                    code += "assert(not out:find('self.SETTINGS.GRAPHICS.texture_scaling = 1',1,true) and out:find('banana_font',1,true) and out:find('banana_rumble',1,true))\n"
             else:
                 code += f"assert(out:find('{w}.0',1,true) and out:find('{h}.0',1,true))\n"
     code+= f"assert(loadfile({q(str(installer/'main.lua'))}))\n"
@@ -85,3 +89,17 @@ lease = subprocess.run(["bash",str(root/"adapter/Ports/Balatro.sh")],
     env={**os.environ,"BANANA_DRM_LEASE_FD":"9"},capture_output=True,text=True)
 assert lease.returncode==2 and "needs both panels" in lease.stderr
 print("PASS single-panel lease rejected before initialization (BananaOS retries with both panels released)")
+
+font_path=installer/"banana_extra/banana_font.lua"
+run(f"local K=assert(dofile({q(str(font_path))}));"+"""
+local face={getHeight=function() return 20 end,getWidth=function(_,s) return #s*11 end,
+            setFallbacks=function(self,f) self.fallback=f end,setFilter=function() end}
+local base={FONT={getHeight=function() return 20 end,getWidth=function(_,s) return #s*10 end},
+            file='NotoSansKR.ttf',render_scale=20,FONTSCALE=1,TEXT_OFFSET={x=1,y=2}}
+local d=K.make(base,{newFont=function() return face end})
+assert(d~=base and math.abs(d.FONTSCALE-1.1)<1e-6 and face.fallback)
+assert(K.fit(d,{'123456789012345678901234567890'}).FONTSCALE <= 10/11+1e-6)
+assert(K.fit(d,{'test'},20).FONTSCALE*44 <= 20+1e-6)
+assert(base.FONTSCALE==1)
+""")
+print("PASS Korean font 1.1x target, width guard, and original metrics unchanged")

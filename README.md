@@ -38,6 +38,14 @@ SD:/
 
 Experimental port for BananaOS on ANBERNIC RG DS and RG DS Plus. Each panel uses native 4:3. Extract the release ZIP to the card's game-data partition, copy your own **Steam Windows 1.0.1o-FULL** `Balatro.exe` into `roms/ports/BalatroDual/gamedata/`, and open **Ports → Balatro**. First launch installs offline; later launches reuse the checked cache. Select Korean or another included language from the game menu. If your firmware does not automatically retry without a top-only DRM lease, turn off **Settings → Other systems → Second screen → Port game panel**. This disables the firmware overlay, not the lower Balatro display. Hardware and full-game installation have not yet been tested. Back up the entire `saves/` folder before updating.
 
+## 0.1.0-test.2
+- 한국어: 갈무리 9로 교체. 목표 크기 1.1배, 긴 문장 및 폭 제한이 있는 동적 텍스트는 폭에 맞춰 줄입니다. 다른 게임 언어는 원본 폰트를 유지합니다.
+- 그래픽: CRT·블룸·그림자·텍스처 품질 등을 실행 시 강제로 되돌리던 값을 제거했습니다. 블룸은 CRT를 켜야 적용됩니다. 패널별 4:3 해상도와 동기화는 고정입니다.
+- 내장 패드의 진동 호출을 바나나OS SDL에 연결했습니다. 게임의 진동 설정과 외부 패드의 기존 동작은 유지합니다.
+- 기존 roms 폴더에 덮어쓰고 게임을 시작하세요. 이전 캐시가 정상이라면 설치 파일을 다시 넣지 않아도 됩니다. 세이브는 그대로입니다.
+
+갈무리 9: [Galmuri v2.40.4](https://github.com/quiple/galmuri/releases/tag/v2.40.4), SIL OFL 1.1. 원본 폰트 파일은 수정하지 않았습니다.
+
 ## Credits & license
 
 - [Blood_roc / Balatro for RGDSplus R4.5](https://github.com/LPF970915/Balatro-for-RGDSplus/releases/tag/r4.5), based on commit `ef1bae34c300e731a937f6744f3ae8ab7716fcc9`. **Unofficial BananaOS adaptation by SET MAN's BananaOS project**, not endorsed by Blood_roc or the original game publisher.

@@ -29,6 +29,9 @@ def members():
     for path, data in files.items():
         if "/payload/" in path:
             assert path.rsplit("/",1)[1] == sha256(data).hexdigest()+".bin", path
+    font = APP/"installer/banana_extra/Galmuri9.ttf"
+    assert sha256(font.read_bytes()).hexdigest() == "e84e821b18be15b9e3a907ceb83cfba25fabf51c80b7edf0d2921cf8f8e1a11d"
+    assert b"SIL OPEN FONT LICENSE" in (APP/"licenses/Galmuri-OFL.txt").read_bytes()
     recipe = (APP/"installer"/"recipe.lua").read_text()
     assert len([p for p in files if "/payload/" in p]) == len(set(re.findall(r'"payload/[a-f0-9]{64}\.bin"', recipe)))
     assert "localization/ko.lua" in recipe and "resources/fonts/NotoSansKR-Bold.ttf" in recipe
@@ -39,7 +42,7 @@ def members():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("output", nargs="?", default="Balatro-for-BananaOS-test1.zip")
+    parser.add_argument("output", nargs="?", default="Balatro-for-BananaOS-test2.zip")
     args = parser.parse_args()
     with zipfile.ZipFile(args.output, "w", zipfile.ZIP_DEFLATED) as z:
         for path, data in sorted(members().items()):

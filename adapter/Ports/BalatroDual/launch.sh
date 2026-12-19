@@ -49,7 +49,7 @@ printf '[Balatro BananaOS] %s, each panel %sx%s, top %s\n' "$model" "$BALATRO_BA
 BUILD_ID=$(cat "$APP_DIR/installer/build-id.txt") || exit 2
 case "$BUILD_ID" in *[!a-f0-9]*|"") exit 2;; esac
 [ "${#BUILD_ID}" -eq 64 ] || exit 2
-BUILD_ID="$BUILD_ID-banana1-$BALATRO_BANANA_W"
+BUILD_ID="$BUILD_ID-banana2-$BALATRO_BANANA_W"
 GAME_DIR="$APP_DIR/cache/love/balatro-dual-installer/builds/$BUILD_ID/game"
 
 child=
