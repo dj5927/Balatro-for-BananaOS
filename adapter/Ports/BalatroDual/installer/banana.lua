@@ -3,8 +3,8 @@ local P = {}
 local w, h = tonumber(os.getenv("BALATRO_BANANA_W")), tonumber(os.getenv("BALATRO_BANANA_H"))
 assert((w == 640 and h == 480) or (w == 1024 and h == 768), "Unsupported 4:3 panel size")
 P.width, P.height = w, h
-P.previous = "-banana1-" .. w
-P.suffix = "-banana2-" .. w
+P.previous = {"-banana2-" .. w, "-banana1-" .. w}
+P.suffix = "-banana3-" .. w
 P.targets = {
     ["conf.lua"]=true, ["portmaster/perf.lua"]=true, ["portmaster/loc_fix.lua"]=true, ["rgds_background.lua"]=true, ["rgds_dual.lua"]=true,
     ["rgds_evdev.lua"]=true, ["rgds_input.lua"]=true, ["rgds_settings.lua"]=true,
@@ -36,6 +36,14 @@ function P.apply(path, data)
             data = replace(data, "        self.SETTINGS.GRAPHICS.texture_scaling = 1\n", "", 1)
             data = replace(data, '    require("rgds_settings").install()',
                 '    require("rgds_settings").install()\n    require("banana_font").install()\n    require("banana_rumble").install()', 1)
+            -- Stock R4.5 treats the controller Guide button as an immediate quit.
+            data = replace(data, 'if button == "guide" then love.event.quit(); return end',
+                'if button == "guide" then return end', 1)
+            data = replace(data, '    function love.gamepadreleased(joystick,button)\n',
+                '    function love.gamepadreleased(joystick,button)\n        if button == "guide" then return end\n', 1)
+            -- Install after the port's scene/flight wrapper so its effects keep working.
+            data = replace(data, '    local load = love.load',
+                '    require("banana_cards").install()\n    local load = love.load', 1)
             data = replace(data, 'love.window.setPosition(0, 0, 1)',
                 'assert(select(1, actual_dimensions()) == W*2 and select(2, actual_dimensions()) == H, "BananaOS: unexpected two-panel drawable")', 1)
             data = replace(data, 'local language = G.LANGUAGES.zh_CN', "local language = G.LANGUAGES['en-us']", 1)

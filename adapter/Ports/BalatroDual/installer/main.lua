@@ -106,6 +106,7 @@ end
 local extra_files = {
     {"Galmuri9.ttf", "resources/fonts/Galmuri9-Banana.ttf"},
     {"banana_font.lua", "banana_font.lua"},
+    {"banana_cards.lua", "banana_cards.lua"},
     {"banana_rumble.lua", "banana_rumble.lua"},
 }
 
@@ -119,7 +120,7 @@ local function extras_valid()
     return true
 end
 
--- Test 1 kept verified original bytes for every file it transformed. New
+-- Earlier builds kept verified original bytes for each transformed file. New
 -- overlays can reuse these bytes even after the user removed Balatro.exe.
 local old_overlays = {
     ["conf.lua"]=true, ["rgds_background.lua"]=true, ["rgds_dual.lua"]=true,
@@ -128,14 +129,19 @@ local old_overlays = {
     ["resources/shaders/CRT.fs"]=true, ["resources/shaders/flash.fs"]=true,
 }
 local function previous_base()
-    local prior = "builds/" .. recipe.id .. banana.previous
-    local marker = prior .. "/ready.txt"
-    if not fs.getInfo(marker,"file") or read(marker) ~= recipe.id .. banana.previous .. "\n" then return end
-    return function(entry)
-        local original_path = prior .. (old_overlays[entry.path] and "/base/" or "/game/") .. entry.path
-        local info = fs.getInfo(original_path,"file")
-        assert(info and info.size == entry.size, "Old cache is incomplete. Copy Balatro.exe again.")
-        return read(original_path)
+    for _, suffix in ipairs(banana.previous) do
+        local prior = "builds/" .. recipe.id .. suffix
+        local marker = prior .. "/ready.txt"
+        if fs.getInfo(marker,"file") and read(marker) == recipe.id .. suffix .. "\n" then
+            local second = suffix:match("^%-banana2%-") ~= nil
+            return function(entry)
+                local transformed = old_overlays[entry.path] or (second and entry.path == "portmaster/perf.lua")
+                local original_path = prior .. (transformed and "/base/" or "/game/") .. entry.path
+                local info = fs.getInfo(original_path,"file")
+                assert(info and info.size == entry.size, "Old cache is incomplete. Copy Balatro.exe again.")
+                return read(original_path)
+            end
+        end
     end
 end
 

@@ -1,5 +1,5 @@
 {
-  "build": "banana2-test2",
+  "build": "banana3-test3",
   "project": "Balatro for BananaOS",
   "entrypoint": "roms/ports/Balatro.sh",
   "baseline_game_sha256": "54c641642dfbe1db8ab263c5fee0f33e9211e525a9ab295767a5a69e42f98559",
@@ -11,7 +11,7 @@
   "save_identity": "balatro-dual",
   "tests_enabled": false,
   "offline_install": true,
-  "acceptance": "Host geometry, layout code, graphics preference and callback tests; ARM64 synthetic installer and SDL transport tests. Physical font layout and vibration pending.",
+  "acceptance": "Host regression for card shader routing, Guide handling, Korean text offset and rumble dispatch. Physical visuals and motor pending.",
   "distribution": "Adapter only; user supplies a purchased supported game",
   "upstream": "LPF970915/Balatro-for-RGDSplus r4.5 ef1bae34c300e731a937f6744f3ae8ab7716fcc9",
   "font": "Galmuri9 v2.40.4 (SIL OFL 1.1, Korean only)"

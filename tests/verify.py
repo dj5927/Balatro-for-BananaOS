@@ -73,7 +73,7 @@ assert(events[3][1]=="up" and events[3][2]=={w-1} and events[3][3]=={h-1})
                 if f=="portmaster/perf.lua":
                     code += "assert(not out:find('self.SETTINGS.GRAPHICS.crt = 0',1,true) and not out:find('self:save_settings()',1,true))\n"
                 if f=="rgds_dual.lua":
-                    code += "assert(not out:find('self.SETTINGS.GRAPHICS.texture_scaling = 1',1,true) and out:find('banana_font',1,true) and out:find('banana_rumble',1,true))\n"
+                    code += "assert(not out:find('self.SETTINGS.GRAPHICS.texture_scaling = 1',1,true) and out:find('banana_font',1,true) and out:find('banana_rumble',1,true) and out:find('banana_cards',1,true) and not out:find('if button == \"guide\" then love.event.quit()',1,true))\n"
             else:
                 code += f"assert(out:find('{w}.0',1,true) and out:find('{h}.0',1,true))\n"
     code+= f"assert(loadfile({q(str(installer/'main.lua'))}))\n"
@@ -100,6 +100,105 @@ local d=K.make(base,{newFont=function() return face end})
 assert(d~=base and math.abs(d.FONTSCALE-1.1)<1e-6 and face.fallback)
 assert(K.fit(d,{'123456789012345678901234567890'}).FONTSCALE <= 10/11+1e-6)
 assert(K.fit(d,{'test'},20).FONTSCALE*44 <= 20+1e-6)
-assert(base.FONTSCALE==1)
+assert(base.FONTSCALE==1 and base.TEXT_OFFSET.y==2)
+assert(math.abs(d.TEXT_OFFSET.y-3.66)<1e-6 and d.TEXT_OFFSET.x==1)
 """)
 print("PASS Korean font 1.1x target, width guard, and original metrics unchanged")
+
+cards=installer/"banana_extra/banana_cards.lua"
+run(f"local C=dofile({q(str(cards))});"+"""
+local card, covered, other, score={},{},{},{}
+local seen, n={},0
+Sprite={draw_shader=function(sprite, shader, shadow, sends, tilt, target)
+    n=n+1; seen[n]={sprite,shader,shadow,sends,tilt,target}
+end}
+local front, back, overlay={role={draw_major=card}},{role={draw_major=covered}},{}
+Card={draw=function(self)
+    Sprite.draw_shader(front,'dissolve',nil,nil,false)
+    Sprite.draw_shader(back,'foil',0.2,42,false, self)
+    Sprite.draw_shader(overlay,'dissolve',nil,nil,false)
+end}
+C.install()
+Card.draw(card)
+Sprite.draw_shader(front,'dissolve',nil,nil,false)
+assert(n==4 and seen[1][5]==true and seen[2][5]==true)
+assert(seen[2][2]=='foil' and seen[2][3]==0.2 and seen[2][4]==42)
+assert(seen[3][5]==false and seen[4][5]==false)
+""")
+print("PASS per-card shader tilt only; foil, dissolve, shadow and unrelated UI preserved")
+
+rumble=installer/"banana_extra/banana_rumble.lua"
+run(f"local R=dofile({q(str(rumble))});"+"""
+local pad, external, keyboard, calls = {}, {}, {}, {}
+pad.setVibration=function(_,x) calls[#calls+1]={'builtin',x} end
+external.setVibration=function(_,x) calls[#calls+1]={'external',x} end
+local device={object=nil}
+local game={CONTROLLER={GAMEPAD=device}, F_RUMBLE=0.7, SETTINGS={rumble=true}}
+local function stock(value)
+  local j=device.object
+  if j and j.setVibration and game.F_RUMBLE and game.SETTINGS.rumble then
+    j:setVibration(value*game.F_RUMBLE)
+  end
+end
+local dispatch=R.route(stock,function() return game end,function() return pad end)
+dispatch(0.4); assert(device.object==nil and calls[1][1]=='builtin' and math.abs(calls[1][2]-0.28)<1e-6)
+device.object=keyboard; dispatch(0.4)
+assert(device.object==keyboard and calls[2][1]=='builtin')
+device.object=external; dispatch(0.5)
+assert(device.object==external and calls[3][1]=='external')
+game.SETTINGS.rumble=false; dispatch(1); assert(#calls==3)
+game.SETTINGS.rumble=true; device.object=nil
+local broken=R.route(function() error('fixture') end,function() return game end,function() return pad end)
+assert(not pcall(broken) and device.object==nil)
+""")
+print("PASS stock game event reaches built-in rumble after touch; external, opt-out and input target preserved")
+
+dual_entry = next(e for e in files if e["path"]=="rgds_dual.lua")
+run(f"""
+local p=dofile({q(str(installer/'banana.lua'))})
+local f=assert(io.open({q(str(installer/dual_entry['payload']))},'rb'))
+local src=p.apply('rgds_dual.lua',f:read('*a')); f:close()
+local a=assert(src:find('    local pressed, released = love.gamepadpressed, love.gamepadreleased',1,true))
+local b=assert(src:find('    local add = add_to_drawhash',a,true))
+"""+"""
+local presses,releases,quits=0,0,0
+local input={}
+local love={gamepadpressed=function() presses=presses+1 end,
+    gamepadreleased=function() releases=releases+1 end,event={quit=function() quits=quits+1 end}}
+assert(load(src:sub(a,b-1),'test-guide','t',setmetatable({input=input,love=love},{__index=_G})))()
+love.gamepadpressed({},'guide'); love.gamepadreleased({},'guide')
+assert(presses==0 and releases==0 and quits==0)
+love.gamepadpressed({},'a'); love.gamepadreleased({},'a')
+assert(presses==1 and releases==1 and quits==0)
+""")
+print("PASS launcher Guide press/release consumed, normal buttons forwarded")
+
+run(f"""
+local path={q(str(installer/'main.lua'))}
+local f=assert(io.open(path,'rb'))
+local src=f:read('*a'); f:close()
+local a=assert(src:find('local old_overlays',1,true))
+local b=assert(src:find('local function existing_valid()',a,true))
+"""+r"""
+local bytes={}
+local function read(path) return assert(bytes[path],path) end
+local fs={getInfo=function(path)
+    if bytes[path] then return {size=#bytes[path]} end
+end}
+local recipe={id='abc'}
+local banana={previous={'-banana2-640','-banana1-640'}}
+local make=assert(load(src:sub(a,b-1)..'return previous_base','test-cache','t',
+  setmetatable({read=read,fs=fs,recipe=recipe,banana=banana},{__index=_G})))()
+assert(make()==nil)
+bytes['builds/abc-banana1-640/ready.txt']='abc-banana1-640\n'
+bytes['builds/abc-banana1-640/game/portmaster/perf.lua']='v1perf'
+assert(make()({path='portmaster/perf.lua',size=6})=='v1perf')
+bytes['builds/abc-banana2-640/ready.txt']='abc-banana2-640\n'
+bytes['builds/abc-banana2-640/game/portmaster/perf.lua']='patched'
+bytes['builds/abc-banana2-640/base/portmaster/perf.lua']='v2base'
+bytes['builds/abc-banana2-640/base/rgds_dual.lua']='layout'
+assert(make()({path='portmaster/perf.lua',size=6})=='v2base')
+assert(make()({path='rgds_dual.lua',size=6})=='layout')
+assert(not pcall(make(),{path='rgds_dual.lua',size=5}))
+""")
+print("PASS cache migration v1 and v2 without EXE; changed source size rejected")

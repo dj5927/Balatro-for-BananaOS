@@ -23,7 +23,7 @@ function K.make(base, gfx)
     record.FONT, record.file, record.render_scale = face,file,px
     record.FONTSCALE = base.FONTSCALE*(source/height)*K.factor
     local offset = base.TEXT_OFFSET or {x=0,y=0}
-    record.TEXT_OFFSET = {x=offset.x*height/source,y=offset.y*height/source}
+    record.TEXT_OFFSET = {x=offset.x*height/source,y=offset.y*height/source + height*0.083}
     record.GLYPH_PX_SCALE = (base.GLYPH_PX_SCALE or 1)*source/height
     original[record] = base
     return record

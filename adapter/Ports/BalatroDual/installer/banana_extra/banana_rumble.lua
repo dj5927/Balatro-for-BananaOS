@@ -2,6 +2,28 @@
 -- Use the firmware SDL joystick-rumble API for the built-in pad, without
 -- changing the game's events, its vibration toggle, or external controllers.
 local R = {}
+
+-- Touch/mouse input can clear the stock controller target. Select the
+-- built-in pad for this stock rumble dispatch only; don't change input mode,
+-- gamepad prompts or settings, or steal an active external pad's rumble.
+function R.route(update, get_game, choose_builtin)
+    return function(...)
+        local g = get_game()
+        local pad = g and g.CONTROLLER and g.CONTROLLER.GAMEPAD
+        local current = pad and pad.object
+        if not pad or not g.F_RUMBLE or not g.SETTINGS.rumble or
+           current and type(current.setVibration) == "function" then
+            return update(...)
+        end
+        local j = choose_builtin()
+        if not j then return update(...) end
+        pad.object = j
+        local ok, result = pcall(update, ...)
+        pad.object = current
+        if not ok then error(result, 0) end
+        return result
+    end
+end
 local function builtin(name)
     return name == "retrogame_joypad" or name == "ANBERNIC-rk3568-keys"
 end
@@ -14,6 +36,7 @@ function R.wrap(methods, output)
     local support, set, get = methods.isVibrationSupported, methods.setVibration, methods.getVibration
     if not (support and set and get) then return false end
     local current = setmetatable({}, {__mode="k"})
+    local reported = false
     local function handle(j)
         if not builtin(j:getName()) then return end
         local _,id=j:getID()
@@ -32,7 +55,12 @@ function R.wrap(methods, output)
             if low==0 and high==0 then time=0
             elseif time<0 then time=3 end -- bounded fail-safe for legacy engine continuous requests
             local ms=math.max(0,math.min(3000,math.floor(time*1000+0.5)))
-            if output.rumble(ptr,low,high,ms) then
+            local sent = output.rumble(ptr,low,high,ms)
+            if not reported and (low > 0 or high > 0) then
+                reported = true
+                print("[banana-rumble] game-pulse SDL="..tostring(sent))
+            end
+            if sent then
                 current[self]={low/65535,high/65535,output.now()+ms/1000}
                 return true
             end
@@ -86,10 +114,23 @@ function R.install()
         end
     end
     if love.joystick then
+        local function select_builtin()
+            for _,j in ipairs(love.joystick.getJoysticks()) do
+                if builtin(j:getName()) and j:isVibrationSupported() then return j end
+            end
+        end
+        -- Remember the currently connected built-in device outside the per-frame path.
+        local preferred
         for _,j in ipairs(love.joystick.getJoysticks()) do patch(j) end
+        preferred = select_builtin()
+        if type(update_canvas_juice) == "function" then
+            update_canvas_juice = R.route(update_canvas_juice, function() return G end,
+                function() return preferred and preferred:isConnected() and preferred or nil end)
+        end
         local added=love.joystickadded
         function love.joystickadded(j,...)
             patch(j)
+            if builtin(j:getName()) then preferred = select_builtin() end
             if added then return added(j,...) end
         end
     end
