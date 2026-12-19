@@ -42,7 +42,7 @@ def members():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("output", nargs="?", default="Balatro-for-BananaOS-test3.zip")
+    parser.add_argument("output", nargs="?", default="Balatro-for-BananaOS-test4.zip")
     args = parser.parse_args()
     with zipfile.ZipFile(args.output, "w", zipfile.ZIP_DEFLATED) as z:
         for path, data in sorted(members().items()):

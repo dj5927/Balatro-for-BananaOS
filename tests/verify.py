@@ -186,7 +186,7 @@ local fs={getInfo=function(path)
     if bytes[path] then return {size=#bytes[path]} end
 end}
 local recipe={id='abc'}
-local banana={previous={'-banana2-640','-banana1-640'}}
+local banana={previous={'-banana3-640','-banana2-640','-banana1-640'}}
 local make=assert(load(src:sub(a,b-1)..'return previous_base','test-cache','t',
   setmetatable({read=read,fs=fs,recipe=recipe,banana=banana},{__index=_G})))()
 assert(make()==nil)
@@ -200,5 +200,45 @@ bytes['builds/abc-banana2-640/base/rgds_dual.lua']='layout'
 assert(make()({path='portmaster/perf.lua',size=6})=='v2base')
 assert(make()({path='rgds_dual.lua',size=6})=='layout')
 assert(not pcall(make(),{path='rgds_dual.lua',size=5}))
+bytes['builds/abc-banana3-640/ready.txt']='abc-banana3-640\n'
+bytes['builds/abc-banana3-640/base/portmaster/perf.lua']='v3base'
+assert(make()({path='portmaster/perf.lua',size=6})=='v3base')
 """)
-print("PASS cache migration v1 and v2 without EXE; changed source size rejected")
+print("PASS cache migration v1, v2 and v3 without EXE; changed source size rejected")
+
+run(f"local R=dofile({q(str(rumble))});"+"""
+local now, active, enabled, hits, stock = 0, true, true, {}, 0
+local methods={
+   isVibrationSupported=function() return false end,
+   setVibration=function() stock=stock+1; return true end,
+   getVibration=function() return 0,0 end,
+   getName=function(j) return j.name end,
+   getID=function() return 1,1 end,
+}
+local j=setmetatable({name='retrogame_joypad'},{__index=methods})
+local ext=setmetatable({name='external'},{__index=methods})
+assert(R.wrap(methods,{
+    stock=function() return active end,
+    enabled=function() return enabled end,
+    now=function() return now end,
+    find=function(id) assert(id==0); return 1 end,
+    has=function() return true end,
+    rumble=function(_,lo,hi,ms) hits[#hits+1]={lo,hi,ms};return true end,
+}))
+assert(j:setVibration(0.01,0.01) and #hits==0)
+assert(j:setVibration(0.20,0.20) and #hits==1)
+assert(hits[1][1]>=45874 and hits[1][1]==hits[1][2] and hits[1][3]==110)
+now=.017;j:setVibration(.16,.16)
+now=.034;j:setVibration(.12,.12)
+now=.09;j:setVibration(0,0)
+assert(#hits==1)
+now=.119;j:setVibration(.25,.25)
+assert(#hits==2 and hits[2][3]==110)
+enabled=false
+now=.122;j:setVibration(0,0)
+assert(#hits==3 and hits[3][3]==0)
+ext:setVibration(.5,.5);assert(#hits==3 and stock==1)
+j:setVibration(.4,.8,.05);assert(#hits==4 and hits[4][3]==50)
+j:setVibration();assert(#hits==5 and hits[5][1]==0 and hits[5][2]==0 and hits[5][3]==0)
+""")
+print("PASS built-in stock rumble: bounded 110ms pulse, no per-frame restart, toggle-off stop and explicit duration unchanged")

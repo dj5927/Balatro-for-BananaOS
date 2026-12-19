@@ -3,8 +3,8 @@ local P = {}
 local w, h = tonumber(os.getenv("BALATRO_BANANA_W")), tonumber(os.getenv("BALATRO_BANANA_H"))
 assert((w == 640 and h == 480) or (w == 1024 and h == 768), "Unsupported 4:3 panel size")
 P.width, P.height = w, h
-P.previous = {"-banana2-" .. w, "-banana1-" .. w}
-P.suffix = "-banana3-" .. w
+P.previous = {"-banana3-" .. w, "-banana2-" .. w, "-banana1-" .. w}
+P.suffix = "-banana4-" .. w
 P.targets = {
     ["conf.lua"]=true, ["portmaster/perf.lua"]=true, ["portmaster/loc_fix.lua"]=true, ["rgds_background.lua"]=true, ["rgds_dual.lua"]=true,
     ["rgds_evdev.lua"]=true, ["rgds_input.lua"]=true, ["rgds_settings.lua"]=true,

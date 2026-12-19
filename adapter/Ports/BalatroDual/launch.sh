@@ -46,10 +46,17 @@ LOVE="$APP_DIR/runtime/love.aarch64"
 [ -r "$LOVE" ] || exit 2
 chmod +x "$LOVE" 2>/dev/null || true
 printf '[Balatro BananaOS] %s, each panel %sx%s, top %s\n' "$model" "$BALATRO_BANANA_W" "$BALATRO_BANANA_H" "$SDL_BANANA_TOP"
+for knob in /sys/devices/platform/*joypad*/rumble_enable; do
+    if [ -r "$knob" ]; then
+        IFS= read -r enabled < "$knob" || enabled=unknown
+        printf '[banana-rumble] kernel enabled=%s\n' "$enabled"
+        break
+    fi
+done
 BUILD_ID=$(cat "$APP_DIR/installer/build-id.txt") || exit 2
 case "$BUILD_ID" in *[!a-f0-9]*|"") exit 2;; esac
 [ "${#BUILD_ID}" -eq 64 ] || exit 2
-BUILD_ID="$BUILD_ID-banana3-$BALATRO_BANANA_W"
+BUILD_ID="$BUILD_ID-banana4-$BALATRO_BANANA_W"
 GAME_DIR="$APP_DIR/cache/love/balatro-dual-installer/builds/$BUILD_ID/game"
 
 child=

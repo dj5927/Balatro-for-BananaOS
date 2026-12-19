@@ -37,6 +37,35 @@ function R.wrap(methods, output)
     if not (support and set and get) then return false end
     local current = setmetatable({}, {__mode="k"})
     local reported = false
+    local pulses = setmetatable({}, {__mode="k"})
+    -- Balatro emits a decaying envelope every frame. The internal eccentric
+    -- motor needs spin-up time: don't restart FF for every change in amplitude.
+    local gate, jump, floor, pulse_ms = strength(0.025), strength(0.055), strength(0.70), 110
+    local function pulse(j, ptr, low, high)
+        local now, level = output.now(), math.max(low,high)
+        local p = pulses[j]
+        if not p then p={level=0,ready=0};pulses[j]=p end
+        if output.enabled and not output.enabled() then
+            if p.ready > now then output.rumble(ptr,0,0,0) end
+            pulses[j],current[j]=nil,nil
+            return true
+        end
+        local edge = level >= gate and (p.level < gate or level >= p.level+jump)
+        p.level=level
+        if not edge or now < p.ready then return true end
+        if low>0 then low=math.max(low,floor) end
+        if high>0 then high=math.max(high,floor) end
+        local sent=output.rumble(ptr,low,high,pulse_ms)
+        if not reported then
+            reported=true
+            print("[banana-rumble] game-pulse SDL="..tostring(sent).." ms="..pulse_ms.." level="..math.max(low,high))
+        end
+        if sent then
+            p.ready=now+pulse_ms/1000
+            current[j]={low/65535,high/65535,p.ready}
+        end
+        return sent
+    end
     local function handle(j)
         if not builtin(j:getName()) then return end
         local _,id=j:getID()
@@ -51,6 +80,11 @@ function R.wrap(methods, output)
         local ptr=handle(self)
         if ptr and output.has(ptr) then
             local low,high=strength(left),strength(right)
+            if duration==nil and left~=nil and output.stock and output.stock() then
+                if pulse(self,ptr,low,high) then return true end
+            end
+            -- Explicit stop/duration or another caller retains the old API semantics.
+            pulses[self]=nil
             local time=tonumber(duration) or -1
             if low==0 and high==0 then time=0
             elseif time<0 then time=3 end -- bounded fail-safe for legacy engine continuous requests
@@ -98,7 +132,10 @@ function R.install()
         return sdl.SDL_JoystickFromInstanceID,sdl.SDL_JoystickHasRumble,sdl.SDL_JoystickRumble
     end)
     if not symbols then return end
+    local in_stock = false
     local transport={
+        stock=function() return in_stock end,
+        enabled=function() return G and G.F_RUMBLE and G.SETTINGS.rumble end,
         find=function(id) local p=find(id); if p~=nil then return p end end,
         has=function(p) return has(p)==1 end,
         rumble=function(p,l,h,t) return rumble(p,l,h,t)==0 end,
@@ -124,8 +161,15 @@ function R.install()
         for _,j in ipairs(love.joystick.getJoysticks()) do patch(j) end
         preferred = select_builtin()
         if type(update_canvas_juice) == "function" then
-            update_canvas_juice = R.route(update_canvas_juice, function() return G end,
+            local dispatch = R.route(update_canvas_juice, function() return G end,
                 function() return preferred and preferred:isConnected() and preferred or nil end)
+            update_canvas_juice = function(...)
+                in_stock = true
+                local ok, result = pcall(dispatch, ...)
+                in_stock = false
+                if not ok then error(result,0) end
+                return result
+            end
         end
         local added=love.joystickadded
         function love.joystickadded(j,...)

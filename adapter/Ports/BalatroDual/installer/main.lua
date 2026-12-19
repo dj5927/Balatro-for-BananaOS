@@ -133,9 +133,9 @@ local function previous_base()
         local prior = "builds/" .. recipe.id .. suffix
         local marker = prior .. "/ready.txt"
         if fs.getInfo(marker,"file") and read(marker) == recipe.id .. suffix .. "\n" then
-            local second = suffix:match("^%-banana2%-") ~= nil
+            local has_perf_base = suffix:match("^%-banana[23]%-") ~= nil
             return function(entry)
-                local transformed = old_overlays[entry.path] or (second and entry.path == "portmaster/perf.lua")
+                local transformed = old_overlays[entry.path] or (has_perf_base and entry.path == "portmaster/perf.lua")
                 local original_path = prior .. (transformed and "/base/" or "/game/") .. entry.path
                 local info = fs.getInfo(original_path,"file")
                 assert(info and info.size == entry.size, "Old cache is incomplete. Copy Balatro.exe again.")
