@@ -162,7 +162,7 @@ local a=assert(src:find('    local pressed, released = love.gamepadpressed, love
 local b=assert(src:find('    local add = add_to_drawhash',a,true))
 """+"""
 local presses,releases,quits=0,0,0
-local input={}
+local input={gamepad=function() end}
 local love={gamepadpressed=function() presses=presses+1 end,
     gamepadreleased=function() releases=releases+1 end,event={quit=function() quits=quits+1 end}}
 assert(load(src:sub(a,b-1),'test-guide','t',setmetatable({input=input,love=love},{__index=_G})))()
@@ -186,7 +186,7 @@ local fs={getInfo=function(path)
     if bytes[path] then return {size=#bytes[path]} end
 end}
 local recipe={id='abc'}
-local banana={previous={'-banana3-640','-banana2-640','-banana1-640'}}
+local banana={previous={'-banana4-640','-banana3-640','-banana2-640','-banana1-640'}}
 local make=assert(load(src:sub(a,b-1)..'return previous_base','test-cache','t',
   setmetatable({read=read,fs=fs,recipe=recipe,banana=banana},{__index=_G})))()
 assert(make()==nil)
@@ -203,8 +203,13 @@ assert(not pcall(make(),{path='rgds_dual.lua',size=5}))
 bytes['builds/abc-banana3-640/ready.txt']='abc-banana3-640\n'
 bytes['builds/abc-banana3-640/base/portmaster/perf.lua']='v3base'
 assert(make()({path='portmaster/perf.lua',size=6})=='v3base')
+bytes['builds/abc-banana4-640/ready.txt']='abc-banana4-640\n'
+bytes['builds/abc-banana4-640/base/portmaster/perf.lua']='v4base'
+bytes['builds/abc-banana4-640/game/engine/controller.lua']='original'
+assert(make()({path='portmaster/perf.lua',size=6})=='v4base')
+assert(make()({path='engine/controller.lua',size=8})=='original')
 """)
-print("PASS cache migration v1, v2 and v3 without EXE; changed source size rejected")
+print("PASS cache migration v1, v2, v3 and v4 without EXE; changed source size rejected")
 
 run(f"local R=dofile({q(str(rumble))});"+"""
 local now, active, enabled, hits, stock = 0, true, true, {}, 0
@@ -242,3 +247,104 @@ j:setVibration(.4,.8,.05);assert(#hits==4 and hits[4][3]==50)
 j:setVibration();assert(#hits==5 and hits[5][1]==0 and hits[5][2]==0 and hits[5][3]==0)
 """)
 print("PASS built-in stock rumble: bounded 110ms pulse, no per-frame restart, toggle-off stop and explicit duration unchanged")
+
+# Run the actual transformed adapter input and menu with synthetic events.
+entries = {e["path"]: e for e in files}
+for w,h in ((640,480),(1024,768)):
+    os.environ.update(BALATRO_BANANA_W=str(w), BALATRO_BANANA_H=str(h))
+    run(f"""
+local patch=dofile({q(str(installer/'banana.lua'))})
+assert(patch.suffix=='-banana5-{w}' and patch.previous[1]=='-banana4-{w}')
+local function transform(name,path)
+    local f=assert(io.open(path,'rb')); local raw=f:read('*a'); f:close()
+    return assert(load(patch.apply(name,raw)))()
+end
+local W,H={w},{h}
+local input=transform('rgds_input.lua',{q(str(installer/entries['rgds_input.lua']['payload']))})
+local settings=transform('rgds_settings.lua',{q(str(installer/entries['rgds_settings.lua']['payload']))})
+"""+"""
+local axes,events={},{}
+local j={isGamepad=function() return true end,getGamepadAxis=function(_,n) return axes[n] or 0 end}
+local c={HID={},dragging={},cursor_down={},cursor_up={},clicked={},released_on={},
+    set_HID_flags=function(self,mode) self.mode=mode end}
+local counts={axis=0,move=0,press=0,release=0,save=0}
+G={CONTROLLER=c,SETTINGS={language='en-us'},UIDEF={settings_tab=function(t) return {stock=t} end},
+   UIT={R=1,C=2,T=3,ROOT=4},C={UI={TEXT_LIGHT={}},CLEAR={}},
+   save_settings=function() counts.save=counts.save+1 end}
+love={mouse={getPosition=function() return W,0 end,setPosition=function() end,isDown=function() return false end},
+    timer={getTime=function() return 0 end},touch={getTouches=function() return {} end},
+    mousepressed=function() counts.press=counts.press+1 end,
+    mousereleased=function() counts.release=counts.release+1 end,
+    mousemoved=function() counts.move=counts.move+1 end,
+    joystickaxis=function() counts.axis=counts.axis+1 end}
+package.loaded.rgds_evdev={open=function() return nil end}
+input.install()
+-- Stick noise / free right-stick motion must not steal touch or focus.
+axes.rightx=0.9; love.joystickaxis(j,3,.9)
+assert(counts.axis==0 and not input.pad_mode)
+input.pointer('down',20,30,'touch'); input.before_update()
+assert(input.down and counts.press==1 and c.mode=='touch')
+axes.leftx=.12; love.joystickaxis(j,1,.3)
+assert(input.down and counts.axis==0)
+axes.leftx=.8; love.joystickaxis(j,1,.8)
+assert(not input.down and input.pad_mode and input.source==nil and counts.axis==1)
+love.mousemoved(W+10,10,1,1,false)
+assert(counts.move==0)
+-- The next real touch or mouse click can reclaim the same coordinates.
+input.pointer('down',20,30,'touch'); input.before_update()
+input.pointer('up',20,30,'touch'); input.before_update()
+assert(counts.press==2 and counts.release==1 and not input.pad_mode)
+input.gamepad()
+love.mousepressed(W+19,19,1,false); input.before_update()
+love.mousereleased(W+19,19,1,false); input.before_update()
+assert(counts.press==3 and counts.release==2 and not input.pad_mode)
+-- Turning the feature on restores virtual cursor input; triggers remain usable.
+axes.leftx=0; G.SETTINGS.banana_analog_cursor=true
+love.joystickaxis(j,3,.9); assert(counts.axis==2 and input.pad_mode)
+G.SETTINGS.banana_analog_cursor=false; axes.rightx=0; axes.triggerleft=.8
+love.joystickaxis(j,4,.8); assert(counts.axis==3)
+local toggle
+create_option_cycle=function(a) return a end
+create_toggle=function(a) toggle=a; return a end
+localize=function(k) return k=='ml_windowmode_opt' and {'a','b','c'} or k=='ml_vsync_opt' and {'on'} or k end
+settings.install(); assert(G.UIDEF.settings_tab('Game').stock=='Game')
+local video=G.UIDEF.settings_tab('Video')
+assert(toggle.label=='Analog cursor' and toggle.ref_value=='banana_analog_cursor')
+c.HID.axis_cursor=true; toggle.callback(false)
+assert(c.mode=='button' and counts.save==1)
+G.SETTINGS.language='ko'; G.UIDEF.settings_tab('Video')
+assert(toggle.label~='Analog cursor')
+""")
+    print(f"PASS {w}x{h}: cursor toggle, pad/touch/mouse ownership, stick noise and trigger")
+# The original game is not included in the source or test package. A local
+# legally supplied file can optionally verify the actual controller patch.
+game_exe=os.environ.get('BALATRO_TEST_EXE')
+if game_exe:
+    import zipfile, hashlib
+    with zipfile.ZipFile(game_exe) as z:
+        original=z.read('engine/controller.lua')
+    assert hashlib.sha256(original).hexdigest()=='0963792ad59392a4d9b55d9636dc6ff6f7f390fbdbff5efa1c8910053a25dc08'
+    # No original game bytes are written or distributed by this test.
+    literal=''.join('\\%03d'%b for b in original)
+    run(f"""
+local patch=dofile({q(str(installer/'banana.lua'))})
+local src=patch.apply('engine/controller.lua',"{literal}")
+assert(load(src))
+local a=assert(src:find('function Controller:update_axis(dt)',1,true))
+local b=assert(src:find('function Controller:button_press_update',a,true))
+local Controller={{}}
+assert(load(src:sub(a,b-1),'axis','t',setmetatable({{Controller=Controller}},{{__index=_G}})))()
+"""+"""
+local axes={}
+G={SETTINGS={},CURSOR={T={x=0,y=0},VT={x=0,y=0}},TILESCALE=1,TILESIZE=1}
+local c={HID={controller=true},GAMEPAD={object={getGamepadAxis=function(_,name) return axes[name] or 0 end}},
+    axis_buttons={l_stick={current=''},r_stick={current=''},l_trig={current=''},r_trig={current=''}},
+    dragging={},focused={},interrupt={},cursor_position={},axis_cursor_speed=20,handle_axis_buttons=function() end}
+axes.rightx=.9; assert(Controller.update_axis(c,.1)==nil and G.CURSOR.T.x==0)
+axes.leftx=.9; assert(Controller.update_axis(c,.1)=='button' and c.axis_buttons.l_stick.current=='dpright')
+axes.leftx=0; G.SETTINGS.banana_analog_cursor=true
+assert(Controller.update_axis(c,.1)=='axis_cursor' and G.CURSOR.T.x>0)
+local x=G.CURSOR.T.x; G.SETTINGS.banana_analog_cursor=false; axes.rightx=0; axes.leftx=.9; c.dragging.target={}
+assert(Controller.update_axis(c,.1)=='axis_cursor' and G.CURSOR.T.x>x)
+""")
+    print("PASS local supported controller: focus, optional right-stick cursor, intentional drag preserved")

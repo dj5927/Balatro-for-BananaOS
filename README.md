@@ -38,6 +38,13 @@ SD:/
 
 Experimental port for BananaOS on ANBERNIC RG DS and RG DS Plus. Each panel uses native 4:3. Extract the release ZIP to the card's game-data partition, copy your own **Steam Windows 1.0.1o-FULL** `Balatro.exe` into `roms/ports/BalatroDual/gamedata/`, and open **Ports → Balatro**. First launch installs offline; later launches reuse the checked cache. Select Korean or another included language from the game menu. If your firmware does not automatically retry without a top-only DRM lease, turn off **Settings → Other systems → Second screen → Port game panel**. This disables the firmware overlay, not the lower Balatro display. Hardware and full-game installation have not yet been tested. Back up the entire `saves/` folder before updating.
 
+## 0.1.0-test.5
+- 기본 패드 조작에서는 자유 커서를 끕니다. 왼쪽 스틱·십자키로 선택하고 터치와 카드 드래그는 유지합니다.
+- 오른쪽 스틱 커서를 원하는 경우 게임 내 Settings → Video → **아날로그 커서 (Analog cursor)** 를 켜면 됩니다. 기본값은 꺼짐입니다.
+- Analog cursor is off by default. Use the left stick/D-pad to navigate. Enable **Settings → Video → Analog cursor** to restore free right-stick cursor movement. Touch and deliberate controller dragging remain supported.
+- Existing users: extract over the existing port, keep `saves/` and `cache/` intact. The importer migrates verified test4 (and earlier) caches; a new game EXE is not needed if that cache is intact.
+- Host regression checks only; RG DS and RG DS Plus physical confirmation is still pending.
+
 ## 0.1.0-test.2
 - 한국어: 갈무리 9로 교체. 목표 크기 1.1배, 긴 문장 및 폭 제한이 있는 동적 텍스트는 폭에 맞춰 줄입니다. 다른 게임 언어는 원본 폰트를 유지합니다.
 - 그래픽: CRT·블룸·그림자·텍스처 품질 등을 실행 시 강제로 되돌리던 값을 제거했습니다. 블룸은 CRT를 켜야 적용됩니다. 패널별 4:3 해상도와 동기화는 고정입니다.

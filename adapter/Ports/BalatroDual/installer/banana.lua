@@ -3,10 +3,10 @@ local P = {}
 local w, h = tonumber(os.getenv("BALATRO_BANANA_W")), tonumber(os.getenv("BALATRO_BANANA_H"))
 assert((w == 640 and h == 480) or (w == 1024 and h == 768), "Unsupported 4:3 panel size")
 P.width, P.height = w, h
-P.previous = {"-banana3-" .. w, "-banana2-" .. w, "-banana1-" .. w}
-P.suffix = "-banana4-" .. w
+P.previous = {"-banana4-" .. w, "-banana3-" .. w, "-banana2-" .. w, "-banana1-" .. w}
+P.suffix = "-banana5-" .. w
 P.targets = {
-    ["conf.lua"]=true, ["portmaster/perf.lua"]=true, ["portmaster/loc_fix.lua"]=true, ["rgds_background.lua"]=true, ["rgds_dual.lua"]=true,
+    ["engine/controller.lua"]=true, ["conf.lua"]=true, ["portmaster/perf.lua"]=true, ["portmaster/loc_fix.lua"]=true, ["rgds_background.lua"]=true, ["rgds_dual.lua"]=true,
     ["rgds_evdev.lua"]=true, ["rgds_input.lua"]=true, ["rgds_settings.lua"]=true,
     ["resources/shaders/CRT.fs"]=true, ["resources/shaders/flash.fs"]=true,
 }
@@ -26,7 +26,18 @@ local function replace(s, needle, replacement, count)
 end
 
 function P.apply(path, data)
-    if path == "conf.lua" then
+    if path == "engine/controller.lua" then
+        -- A focus-navigation controller should not enter free-pointer mode
+        -- from the right stick unless the player explicitly opts in. Keep
+        -- the engine's internal cursor for intentional dragging and sliders.
+        data = replace(data, "local r_stick_x = self.GAMEPAD.object:getGamepadAxis('rightx')",
+            "local r_stick_x = G.SETTINGS.banana_analog_cursor == true and self.GAMEPAD.object:getGamepadAxis('rightx') or 0", 1)
+        data = replace(data, "local r_stick_y = self.GAMEPAD.object:getGamepadAxis('righty')",
+            "local r_stick_y = G.SETTINGS.banana_analog_cursor == true and self.GAMEPAD.object:getGamepadAxis('righty') or 0", 1)
+        data = replace(data, "if self.HID.pointer and not (self.HID.mouse or self.HID.touch) and not self.interrupt.focus then",
+            "if G.SETTINGS.banana_analog_cursor == true and self.HID.pointer and not (self.HID.mouse or self.HID.touch) and not self.interrupt.focus then", 1)
+        return data
+    elseif path == "conf.lua" then
         data = replace(data, 't.window.width = 2048', 't.window.width = ' .. 2*w, 1)
         data = replace(data, 't.window.height = 768', 't.window.height = ' .. h, 1)
         return replace(data, 'Balatro for RGDSplus', 'Balatro for BananaOS', 1)
@@ -36,6 +47,8 @@ function P.apply(path, data)
             data = replace(data, "        self.SETTINGS.GRAPHICS.texture_scaling = 1\n", "", 1)
             data = replace(data, '    require("rgds_settings").install()',
                 '    require("rgds_settings").install()\n    require("banana_font").install()\n    require("banana_rumble").install()', 1)
+            data = replace(data, '        if input.down or input.owner then input.cancel("gamepad-switch") end\n        input.source=nil',
+                '        input.gamepad()', 1)
             -- Stock R4.5 treats the controller Guide button as an immediate quit.
             data = replace(data, 'if button == "guide" then love.event.quit(); return end',
                 'if button == "guide" then return end', 1)
@@ -53,7 +66,31 @@ function P.apply(path, data)
         return data
     elseif path == "rgds_input.lua" or path == "rgds_evdev.lua" then
         data = replace(data, 'local W,H = 1024,768', ('local W,H = %d,%d'):format(w,h), 1)
-        if path == "rgds_evdev.lua" then
+        if path == "rgds_input.lua" then
+            data = replace(data, 'function I.pointer(kind,x,y,source,button)', [=[-- Only a deliberate controller input takes ownership from a pointer.
+function I.gamepad()
+    if I.down or I.owner or #I.events>0 then I.cancel("gamepad-switch") end
+    I.source=nil
+    I.pad_mode=true
+end
+
+function I.pointer(kind,x,y,source,button)]=], 1)
+            data = replace(data, '        I.owner=source', '        I.owner=source\n        I.pad_mode=false', 1)
+            data = replace(data,
+                '        if I.owner=="mouse" then I.pointer("move",x-W,y,"mouse"); return end\n        I.source=nil',
+                '        if I.owner=="mouse" then I.pointer("move",x-W,y,"mouse"); return end\n        if I.pad_mode or I.owner or #I.events>0 then return end\n        I.source=nil', 1)
+            data = replace(data, '    local focus,mousefocus=love.focus,love.mousefocus', [=[    local axis=love.joystickaxis
+    function love.joystickaxis(joystick,index,value)
+        if not axis or not joystick:isGamepad() or math.abs(value)<=0.2 then return end
+        local function v(name) return math.abs(joystick:getGamepadAxis(name) or 0) end
+        local enabled=G and G.SETTINGS and G.SETTINGS.banana_analog_cursor == true
+        if v("leftx")+v("lefty")<=0.5 and v("triggerleft")<=0.5 and v("triggerright")<=0.5
+           and not (enabled and v("rightx")^2+v("righty")^2>0.04) then return end
+        I.gamepad()
+        return axis(joystick,index,value)
+    end
+    local focus,mousefocus=love.focus,love.mousefocus]=], 1)
+        elseif path == "rgds_evdev.lua" then
             data = replace(data,
                'if name=="gt9xx-0" then path="/dev/input/event"..index; break end',
                [=[local physfile=io.open("/sys/class/input/event"..index.."/device/phys","r")
@@ -80,7 +117,18 @@ function P.apply(path, data)
     elseif path == "portmaster/loc_fix.lua" then
         return replace(data, "lang == 'es_419' or looks_russian_mult(vd.a_mult)", "lang == 'es_419'", 1)
     elseif path == "rgds_settings.lua" then
-        return replace(data, '1024 x 768', ("%d x %d"):format(w,h), 2)
+        data = replace(data, '1024 x 768', ("%d x %d"):format(w,h), 2)
+        return replace(data, '            {n=G.UIT.R,config={align="cm",padding=0.2},nodes={',
+            [=[
+            create_toggle({label=G.SETTINGS.language=="ko" and "아날로그 커서" or "Analog cursor",
+                ref_table=G.SETTINGS,ref_value="banana_analog_cursor",w=4,
+                callback=function(on)
+                    if not on and G.CONTROLLER and G.CONTROLLER.HID.axis_cursor then
+                        G.CONTROLLER:set_HID_flags("button")
+                    end
+                    G:save_settings()
+                end}),
+            {n=G.UIT.R,config={align="cm",padding=0.2},nodes={]=], 1)
     elseif path == "resources/shaders/CRT.fs" or path == "resources/shaders/flash.fs" then
         data = replace(data, "1024.0", w..".0")
         return replace(data, "768.0", h..".0")
